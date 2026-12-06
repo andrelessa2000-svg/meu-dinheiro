@@ -7,3 +7,4 @@ schema.sql
 README.md
 .local-data.json
 .vercel
+scripts/

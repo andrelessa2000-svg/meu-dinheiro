@@ -53,7 +53,7 @@ const BLOCKED = new Set([
   'vercel.json', '.gitignore', '.vercelignore', 'meu_dinheiro.html',
   '_cleanup_testusers.mjs'
 ]);
-const BLOCKED_DIRS = new Set(['.git', 'node_modules', 'lib', 'api', 'legacy']);
+const BLOCKED_DIRS = new Set(['.git', 'node_modules', 'lib', 'api', 'legacy', 'scripts']);
 
 function sendJson(res, code, obj) {
   res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -111,6 +111,21 @@ async function handleAuth(req, res) {
     if (action === 'logout') {
       const t = bearer(req);
       if (t) await db.deleteSession(t);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (action === 'change') {
+      const t = bearer(req);
+      const session = await db.getUserByToken(t);
+      if (!session) return sendJson(res, 401, { error: 'Sessão expirada. Entre novamente.' });
+      const current = String(body.current || '');
+      const next = String(body.password || '');
+      const user = await db.getUserByUsername(session.username);
+      if (!user || !verifyPassword(current, user.password_hash)) {
+        return sendJson(res, 401, { error: 'Senha atual incorreta.' });
+      }
+      if (next.length < 6) return sendJson(res, 400, { error: 'A nova senha deve ter ao menos 6 caracteres.' });
+      if (next === current) return sendJson(res, 400, { error: 'A nova senha deve ser diferente da atual.' });
+      await db.setPassword(user.id, hashPassword(next));
       return sendJson(res, 200, { ok: true });
     }
     return sendJson(res, 400, { error: 'Ação inválida.' });

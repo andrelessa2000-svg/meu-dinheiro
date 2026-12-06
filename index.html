@@ -214,6 +214,7 @@ input,select{min-height:44px}
       <button class="btn" style="width:100%" id="authSubmit" type="submit">Entrar</button>
     </form>
     <div id="authInfo" class="muted" style="font-size:11px;margin-top:14px;line-height:1.6"></div>
+    <div class="muted" style="font-size:11px;margin-top:8px;line-height:1.6">Esqueceu a senha? Este app não tem e-mail cadastrado: a redefinição é feita pelo administrador, direto no banco de dados (ou pelo script <b>reset-password</b> do projeto).</div>
   </div>
 </div>
 <div class="layout">
@@ -308,7 +309,7 @@ categories:(()=>{const def=['Moradia','Alimentação','Transporte','Saúde','Edu
 profile:{income:n(d.profile&&d.profile.income),commitment:Math.min(100,Math.max(1,n(d.profile&&d.profile.commitment,70)))},loans:A('loans').filter(ok).map((x,i)=>({id:id(x,i),name:S(x.name),principal:n(x.principal),rate:n(x.rate,0),ratePeriod:S(x.ratePeriod)==='aa'?'aa':'am',months:Math.max(1,Math.min(600,Math.round(n(x.months)))),startDate:/^\d{4}-\d{2}/.test(S(x.startDate))?S(x.startDate).slice(0,7):curMonth(),paid:Math.max(0,Math.round(n(x.paid))),day:Math.min(28,Math.max(1,Math.round(n(x.day,10)))),paidMonths:Array.isArray(x.paidMonths)?x.paidMonths.map(v=>S(v)).filter(v=>/^\d{4}-\d{2}$/.test(v)):undefined,amortization:S(x.amortization)==='sac'?'sac':'price'}))}}
 // --- Sessão: o login (token) fica no navegador; o banco (Neon, via /api/data)
 //     é a fonte de verdade e o localStorage guarda uma cópia como cache/offline. ---
-const APP_VERSION='21';
+const APP_VERSION='22';
 const SESSION_KEY='meuDinheiroSession', USER_KEY='meuDinheiroUser';
 let sessionToken='';try{sessionToken=localStorage.getItem(SESSION_KEY)||''}catch(e){}
 let currentUser='';try{currentUser=localStorage.getItem(USER_KEY)||''}catch(e){}
@@ -610,7 +611,7 @@ html=`<div class="card">${pageHead('Empréstimos e financiamentos','addLoan','Em
 }else if(page==='settings'){
 const protectedCats=['Moradia','Alimentação','Transporte','Saúde','Educação','Lazer','Comunicação','Salário','Outros'];
 const catsList=(data.categories||[]).map(c=>`<div class="row"><span>${esc(c)}</span>${protectedCats.includes(c)?'<span class="muted">padrão</span>':`<button class="btn secondary" data-del-cat="${esc(c)}">×</button>`}</div>`).join('')||empty('Nenhuma categoria.');
-html=`<div class="card"><div class="row"><div><div class="section">Sua conta</div><div class="detail">Conectado como <b>${esc(currentUser||'—')}</b>. Cada pessoa vê apenas os próprios dados.</div></div><button class="btn secondary" id="logoutSettings">Sair</button></div></div>
+html=`<div class="card"><div class="row"><div><div class="section">Sua conta</div><div class="detail">Conectado como <b>${esc(currentUser||'—')}</b>. Cada pessoa vê apenas os próprios dados.</div></div><div class="actions"><button class="btn secondary" id="changePass" type="button">Trocar senha</button><button class="btn secondary" id="logoutSettings">Sair</button></div></div></div>
 <div class="card" id="installCard" hidden><div class="row"><div style="flex:1;min-width:0"><div class="section">Instalar aplicativo</div><div class="detail" id="installHint"></div></div><button class="btn" id="installApp" type="button">Instalar</button></div></div>
 <div class="hero" style="margin-top:14px"><div class="metric-label">PRIVACIDADE</div><div style="font-size:20px;font-weight:800">Seus dados ficam no seu banco de dados.</div><p>Os registros são salvos no seu Postgres (Neon), acessado pelo seu próprio servidor/API. Não há compartilhamento com terceiros. Faça backups regularmente.</p></div>
 <div class="card"><div class="section">Categorias</div>
@@ -659,6 +660,7 @@ window.addEventListener('appinstalled',()=>{deferredInstallPrompt=null;updateIns
 window.addEventListener('resize',()=>updateInstallUI());
 function bind(){
  if($('logoutSettings'))$('logoutSettings').onclick=doLogout;
+ if($('changePass'))$('changePass').onclick=changePassword;
  if($('installApp'))$('installApp').onclick=tryInstall;
  if($('sheetInstallApp'))$('sheetInstallApp').onclick=tryInstall;
  if($('confirmOk'))$('confirmOk').onclick=()=>closeConfirm(true);
@@ -878,8 +880,24 @@ async function doLogout(){
   try{await fetch('/api/auth',{method:'POST',headers:apiHeaders(),body:JSON.stringify({action:'logout'})})}catch(e){}
   setSession('','');
   try{localStorage.removeItem('meuDinheiroData')}catch(e){}
-  data=emptyData();fixInst();setSync('idle','Faça login para sincronizar');showAuth('Você saiu da sua conta.');
+  data=emptyData();fixInst();setAuthMode('login');setSync('idle','Faça login para sincronizar');showAuth('Você saiu da sua conta.');
 }
+function changePassword(){openForm('Trocar senha',[
+ {label:'Senha atual',type:'password',attrs:'autocomplete="current-password"'},
+ {label:'Nova senha (mín. 6 caracteres)',type:'password',attrs:'autocomplete="new-password" minlength="6"'},
+ {label:'Confirmar nova senha',type:'password',attrs:'autocomplete="new-password" minlength="6"'}
+],async v=>{
+ const current=v[0],next=v[1],conf=v[2];
+ if(!current)return'Informe a senha atual.';
+ if(String(next).length<6)return'A nova senha deve ter ao menos 6 caracteres.';
+ if(next!==conf)return'A confirmação não confere com a nova senha.';
+ try{
+  const r=await fetch('/api/auth',{method:'POST',headers:apiHeaders(),body:JSON.stringify({action:'change',current,password:next})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)return j.error||'Não foi possível trocar a senha.';
+  toast('Senha alterada com sucesso.','ok');
+ }catch(e){return'Não foi possível trocar a senha (sem conexão).'}
+})}
 $('tabLogin').onclick=()=>setAuthMode('login');
 $('tabRegister').onclick=()=>setAuthMode('register');
 $('authForm').onsubmit=e=>{e.preventDefault();doAuth(authMode)};
